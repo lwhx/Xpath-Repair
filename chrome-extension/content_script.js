@@ -64,7 +64,7 @@
         return overlay;
     }
 
-    function updateOverlay(element, color = 'red', label = '', uniqueId = null) {
+    function updateOverlay(element, color = 'red', label = '', uniqueId = null, badgeText = '') {
         if (!element) return;
         
         // 如果没有提供 uniqueId，则使用单例模式（用于拾取模式或单次验证）
@@ -83,6 +83,7 @@
         }
 
         const overlay = createOverlay(overlayId);
+        overlay.innerHTML = '';
         
         const scrollX = window.scrollX || window.pageXOffset;
         const scrollY = window.scrollY || window.pageYOffset;
@@ -124,6 +125,24 @@
         
         // 可以添加 Label 显示信息
         overlay.setAttribute('title', label || '');
+
+        if (badgeText) {
+            const badge = document.createElement('div');
+            badge.textContent = badgeText;
+            badge.style.position = 'absolute';
+            badge.style.top = '-18px';
+            badge.style.right = '-3px';
+            badge.style.padding = '1px 5px';
+            badge.style.borderRadius = '999px';
+            badge.style.background = color;
+            badge.style.color = '#fff';
+            badge.style.fontSize = '11px';
+            badge.style.fontWeight = '700';
+            badge.style.lineHeight = '15px';
+            badge.style.whiteSpace = 'nowrap';
+            badge.style.boxShadow = '0 1px 4px rgba(0,0,0,0.25)';
+            overlay.appendChild(badge);
+        }
         
         // 自动消失逻辑：3秒后自动消失
         // 只有在非拾取模式下才自动消失
@@ -235,7 +254,7 @@ function stopPicking() {
 function validateLocator(locator, uniqueId = null) {
     // 只有在非批量（单例）验证时才清除旧高亮
     if (!uniqueId) {
-        hideOverlay();
+        clearAllHighlights();
     }
 
     const startTime = performance.now();
@@ -252,23 +271,33 @@ function validateLocator(locator, uniqueId = null) {
         }
     } catch (e) {
         console.error("Invalid locator:", locator.value, e);
-        if (!uniqueId) hideOverlay(); 
+        if (!uniqueId) clearAllHighlights(); 
         return { count: 0, time: 0, error: e.message };
     }
 
     const duration = performance.now() - startTime;
 
     if (elements.length === 1) {
-        updateOverlay(elements[0], customColors.verify, '唯一匹配', uniqueId); // 使用自定义验证颜色
-        // 仅在单例验证时自动滚动
         if (!uniqueId) {
              elements[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+             requestAnimationFrame(() => {
+                 updateOverlay(elements[0], customColors.verify, '唯一匹配', uniqueId);
+             });
+        } else {
+            updateOverlay(elements[0], customColors.verify, '唯一匹配', uniqueId);
         }
     } else if (elements.length > 1) {
-        // 多匹配高亮第一个
-        updateOverlay(elements[0], '#faad14', `匹配到 ${elements.length} 个元素 (第 1 个)`, uniqueId); 
         if (!uniqueId) {
              elements[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+             requestAnimationFrame(() => {
+                 elements.forEach((el, index) => {
+                     updateOverlay(el, '#faad14', `匹配到 ${elements.length} 个元素 (第 ${index + 1} 个)`, `multi-${index}`, `${index + 1}/${elements.length}`);
+                 });
+             });
+        } else {
+            elements.forEach((el, index) => {
+                updateOverlay(el, '#faad14', `匹配到 ${elements.length} 个元素 (第 ${index + 1} 个)`, `${uniqueId}-${index}`, `${index + 1}/${elements.length}`);
+            });
         }
     }
 
@@ -341,18 +370,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
             // 准备渲染数据
             if (elements.length > 0) {
-                const target = elements[0];
-                const rect = target.getBoundingClientRect();
-                if (rect.width > 0 && rect.height > 0) {
-                    let color = '#faad14'; 
-                    if (elements.length === 1) color = customColors.verify;
-                    
-                    overlaysToRender.push({
-                        rect: rect,
-                        color: color,
-                        id: `locator-lab-overlay-${item.id}`
-                    });
-                }
+                const color = elements.length === 1 ? customColors.verify : '#faad14';
+                elements.forEach((target, index) => {
+                    const rect = target.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        overlaysToRender.push({
+                            rect: rect,
+                            color: color,
+                            id: `locator-lab-overlay-${item.id}-${index}`,
+                            badgeText: elements.length > 1 ? `${index + 1}/${elements.length}` : ''
+                        });
+                    }
+                });
             }
         });
 
@@ -383,6 +412,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     overlay.style.left = `${data.rect.left + scrollX - padding}px`;
                     overlay.style.width = `${data.rect.width + (padding * 2)}px`;
                     overlay.style.height = `${data.rect.height + (padding * 2)}px`;
+
+                    if (data.badgeText) {
+                        const badge = document.createElement('div');
+                        badge.textContent = data.badgeText;
+                        badge.style.position = 'absolute';
+                        badge.style.top = '-18px';
+                        badge.style.right = '-3px';
+                        badge.style.padding = '1px 5px';
+                        badge.style.borderRadius = '999px';
+                        badge.style.background = data.color;
+                        badge.style.color = '#fff';
+                        badge.style.fontSize = '11px';
+                        badge.style.fontWeight = '700';
+                        badge.style.lineHeight = '15px';
+                        badge.style.whiteSpace = 'nowrap';
+                        badge.style.boxShadow = '0 1px 4px rgba(0,0,0,0.25)';
+                        overlay.appendChild(badge);
+                    }
                     
                     const timerId = setTimeout(() => {
                         const el = document.getElementById(data.id);
